@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CropCop Pixel Flowers</title>
+<style>
+  html, body {
+    margin: 0;
+    background: black;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas {
+    image-rendering: pixelated;
+    cursor: pointer;
+  }
+</style>
+</head>
+
+<body>
+<canvas id="game"></canvas>
+
+<script>
+/* ========= CONFIG ========= */
+const GRID = 10;
+const TILE = 56; 
+const HORIZONTAL_OFFSET = 4;
+const MIN_REGROW_DELAY = 2000;
+const MAX_REGROW_DELAY = 5000;
+const FADE_TIME = 300;
+const MUTATION_CHANCE = 0.04;
+const PIXEL_SIZE = 4;
+const GAP = 0.2;
+
+/* ========= FLOWER PIXEL DESIGN ========= */
+const baseFlower = [
+  ["#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000"],
+  ["#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#2196f3","#000000","#000000","#2196f3","#000000","#000000","#2196f3"],
+  ["#000000","#2196f3","#000000","#000000","#2196f3","#000000","#000000","#2196f3","#000000","#000000","#2196f3","#000000","#2196f3","#000000","#2196f3","#000000"],
+  ["#000000","#000000","#2196f3","#000000","#2196f3","#000000","#2196f3","#000000","#000000","#000000","#2196f3","#2196f3","#2196f3","#2196f3","#2196f3","#000000"],
+  ["#000000","#000000","#2196f3","#2196f3","#2196f3","#2196f3","#2196f3","#000000","#000000","#000000","#2196f3","#2196f3","#2196f3","#2196f3","#2196f3","#000000"],
+  ["#000000","#000000","#2196f3","#2196f3","#2196f3","#2196f3","#2196f3","#000000","#000000","#000000","#000000","#2196f3","#2196f3","#2196f3","#000000","#000000"],
+  ["#000000","#000000","#000000","#2196f3","#2196f3","#2196f3","#000000","#000000","#000000","#2196f3","#000000","#000000","#2196f3","#000000","#000000","#000000"],
+  ["#000000","#2196f3","#000000","#000000","#2196f3","#000000","#000000","#000000","#000000","#000000","#2196f3","#2196f3","#2196f3","#000000","#000000","#000000"],
+  ["#000000","#000000","#2196f3","#000000","#2196f3","#000000","#000000","#000000","#000000","#000000","#000000","#000000","#2196f3","#2196f3","#000000","#000000"],
+  ["#000000","#000000","#000000","#2196f3","#2196f3","#000000","#2196f3","#000000","#000000","#000000","#000000","#000000","#2196f3","#000000","#2196f3","#000000"],
+  ["#000000","#000000","#000000","#2196f3","#2196f3","#2196f3","#000000","#000000","#2196f3","#000000","#2196f3","#000000","#2196f3","#000000","#000000","#000000"],
+  ["#000000","#000000","#000000","#000000","#2196f3","#000000","#000000","#000000","#2196f3","#2196f3","#2196f3","#000000","#2196f3","#000000","#000000","#000000"],
+  ["#000000","#000000","#000000","#000000","#2196f3","#000000","#000000","#000000","#000000","#2196f3","#000000","#000000","#2196f3","#000000","#000000","#000000"],
+  ["#000000","#000000","#000000","#000000","#2196f3","#000000","#000000","#000000","#000000","#2196f3","#000000","#000000","#2196f3","#000000","#000000","#000000"],
+];
+
+/* ========= SETUP ========= */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = GRID * TILE + (GRID - 1) * HORIZONTAL_OFFSET;
+canvas.height = GRID * TILE;
+
+/* ========= COLORS ========= */
+const FLOWER_COLORS = [
+  "#03A9F4", // Blue
+  "#FFF100", // Yellow
+  "#ff4b2a", // Red
+  "#ab47bc", // Purple
+  "#FF62B1", // Pink
+  "#ffffff", // White
+  "#0daa0b", // Green
+  "#FF6D00"  // Orange
+];
+
+
+/* ========= GRID ========= */
+let grid = Array.from({ length: GRID }, () =>
+  Array.from({ length: GRID }, () => null)
+);
+
+/* ========= REGROW STATE ========= */
+let regrowQueue = [];
+
+/* ========= MOUSE STATE ========= */
+let mouseDown = false;
+
+/* ========= INIT GRID ========= */
+function init() {
+  // Fully randomize colors for every cell
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const color = FLOWER_COLORS[Math.floor(Math.random() * FLOWER_COLORS.length)];
+      grid[y][x] = { color, alpha: 1 };
+    }
+  }
+}
+
+/* ========= DRAW ========= */
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const cell = grid[y][x];
+      if (!cell) continue;
+      drawPixelFlower(x, y, cell.color, cell.alpha);
+    }
+  }
+}
+
+/* ========= DRAW PIXEL FLOWER ========= */
+function drawPixelFlower(x, y, color, alpha) {
+  ctx.globalAlpha = alpha;
+  const px = x * TILE + x * HORIZONTAL_OFFSET;
+  const py = y * TILE;
+
+  for (let row = 0; row < baseFlower.length; row++) {
+    for (let col = 0; col < baseFlower[row].length; col++) {
+      if (baseFlower[row][col] !== "#000000") {
+        ctx.fillStyle = color;
+        ctx.fillRect(
+          px + col * PIXEL_SIZE + GAP,
+          py + row * PIXEL_SIZE + GAP,
+          PIXEL_SIZE - GAP * 2,
+          PIXEL_SIZE - GAP * 2
+        );
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ========= REGROW LOGIC ========= */
+function updateRegrow(time) {
+  for (let i = regrowQueue.length - 1; i >= 0; i--) {
+    const slot = regrowQueue[i];
+    if (time - slot.eraseTime < slot.regrowDelay) continue;
+
+    const neighbors = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = slot.x + dx;
+        const ny = slot.y + dy;
+        if (nx >= 0 && ny >= 0 && nx < GRID && ny < GRID && grid[ny][nx]) {
+          neighbors.push(grid[ny][nx].color);
+        }
+      }
+    }
+
+    if (!neighbors.length) continue;
+
+    let color;
+    if (Math.random() < 0.1) {
+      color = FLOWER_COLORS[Math.floor(Math.random() * FLOWER_COLORS.length)];
+    } else {
+      const freq = {};
+      neighbors.forEach(c => freq[c] = (freq[c] || 0) + 1);
+      color = Object.entries(freq).sort((a,b) => b[1] - a[1])[0][0];
+    }
+
+    grid[slot.y][slot.x] = { color, alpha: 0, start: time };
+    regrowQueue.splice(i, 1);
+  }
+
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const cell = grid[y][x];
+      if (cell && cell.alpha < 1 && cell.start !== undefined) {
+        const t = (time - cell.start) / FADE_TIME;
+        cell.alpha = Math.min(1, t);
+        if (cell.alpha >= 1) delete cell.start;
+      }
+    }
+  }
+}
+
+/* ========= REMOVE FLOWER ========= */
+function removeFlower(x, y) {
+  if (grid[y][x]) {
+    const regrowDelay = MIN_REGROW_DELAY + Math.random() * (MAX_REGROW_DELAY - MIN_REGROW_DELAY);
+    grid[y][x] = null;
+    regrowQueue.push({ x, y, eraseTime: performance.now(), regrowDelay });
+  }
+}
+
+/* ========= INPUT ========= */
+canvas.addEventListener("mousedown", () => mouseDown = true);
+canvas.addEventListener("mouseup", () => mouseDown = false);
+canvas.addEventListener("mouseleave", () => mouseDown = false);
+
+canvas.addEventListener("mousemove", e => {
+  if (!mouseDown) return;
+  const r = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / (TILE + HORIZONTAL_OFFSET));
+  const y = Math.floor((e.clientY - r.top) / TILE);
+  if (x >= 0 && y >= 0 && x < GRID && y < GRID) removeFlower(x, y);
+});
+
+canvas.addEventListener("click", e => {
+  const r = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / (TILE + HORIZONTAL_OFFSET));
+  const y = Math.floor((e.clientY - r.top) / TILE);
+  removeFlower(x, y);
+});
+
+/* ========= LOOP ========= */
+init();
+function loop(time) {
+  updateRegrow(time);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
